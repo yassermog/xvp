@@ -115,7 +115,7 @@ export class Link {
     const end = Math.floor(body.length * cut)
     const entry = { path: res.req?.url, from: this.time, to: undefined, bytes: 0 }
     this.log.push(entry)
-    // A timer is always a little late. While the link is in use, the next part begins
+    // A timer is mostly a little late. While the link is in use, the next part begins
     // when the last one should have ended, so that the rate is the promised one.
     if (!this.#sending++) this.#free = Math.max(this.#free, performance.now())
     try {
@@ -124,8 +124,10 @@ export class Link {
         const rate = this.rate(this.time)
         const part = body.subarray(entry.bytes, Math.min(end, entry.bytes + Math.ceil(rate / 50)))
         const ready = (this.#free += (part.length / rate) * 1000)
-        const early = ready - performance.now()
-        if (early > 0) await new Promise((resolve) => setTimeout(resolve, early))
+        // Now and then a timer is early, and the link must not get faster by that.
+        let early
+        while ((early = ready - performance.now()) > 0)
+          await new Promise((resolve) => setTimeout(resolve, early))
         if (res.destroyed) break
         res.write(part)
         entry.bytes += part.length

@@ -127,6 +127,15 @@ test('all answers together get the rate of the link', async () => {
   assert.ok(performance.now() - again >= 99)
 })
 
+test('a timer that is early does not make the link faster', async (t) => {
+  const { setTimeout } = globalThis
+  t.mock.method(globalThis, 'setTimeout', (done, wait) => setTimeout(done, wait / 2))
+  const link = new Link({ rate: () => 1_000_000, delay: 0 })
+  const began = performance.now()
+  await link.send(new Answer(), Buffer.alloc(100_000))
+  assert.ok(performance.now() - began >= 99)
+})
+
 test('an answer that breaks off or that nobody wants any more ends early', async () => {
   const link = new Link({ rate: () => 1_000_000, delay: 0 })
   const cut = new Answer()
