@@ -706,6 +706,8 @@ export class Interface {
       this.known = media.asked
       this.begin()
     }
+    // A browser can drop the focus as soon as it measures something below.
+    const { activeElement } = this.view.stage.getRootNode() as ShadowRoot
     const now = performance.now()
     if (now >= this.due) {
       this.due = now + 250
@@ -718,8 +720,20 @@ export class Interface {
       }, this.due - now)
     }
     this.renderState()
+    if (activeElement) this.keepFocus(activeElement)
     this.follow(now)
     this.announce()
+  }
+  /** The focus moves on from a button that goes away. The menu does that for its own rows. */
+  private keepFocus(from: Element) {
+    const { stage, menu, play } = this.view
+    if (menu.contains(from) || (from.getClientRects().length && !from.matches(':disabled'))) return
+    const root = stage.getRootNode() as ShadowRoot
+    // The page can have moved it meanwhile.
+    if (root.activeElement !== from && document.activeElement !== document.body) return
+    play.focus({ preventScroll: true })
+    // The controls can be away, too.
+    if (root.activeElement !== play) stage.focus({ preventScroll: true })
   }
   /** Move what follows each picture, while the controls show. */
   private readonly follow = (now: number) => {
@@ -874,7 +888,6 @@ export class Interface {
     // The large button waits for the first press, and for the one after the end.
     const resting = !wanted && !floating && !audioOnly && stage !== 'empty' && stage !== 'failed'
     const action = wanted ? 'pause' : ended ? 'replay' : 'play'
-    const { activeElement } = view.stage.getRootNode() as ShadowRoot
     hide(view.start, !resting || (started && (this.thumb || !ended)))
     face(
       view.start,
@@ -883,10 +896,6 @@ export class Interface {
     )
     face(view.play, action, transport[action])
     view.play.disabled = stage === 'empty'
-    // The focus moves on from a button that goes away.
-    const pressed = activeElement === view.start && view.start.hidden
-    const retried = activeElement === view.retry && !media.failure
-    if (pressed || retried) view.play.focus({ preventScroll: true })
 
     hide(view.previous, count < 2)
     hide(view.next, count < 2)

@@ -764,6 +764,65 @@ test('keys act where the page wants them', async ({ page }) => {
   expect(await time()).toBe(20)
 })
 
+/** Press a button with the keyboard. It goes away, and the keys still control the player. */
+async function pressAway(page, id) {
+  const button = page.locator(`${id}:enabled:visible`)
+  await expect(button).toHaveCount(1)
+  await button.press('Enter')
+  await expect(button).toHaveCount(0)
+  await expect(page.locator('#play')).toBeFocused()
+  await expect(page.locator('#play')).toBeVisible()
+  await expect(page.locator('#play')).toHaveAccessibleName('Pause')
+  await page.keyboard.press('k')
+  await expect.poll(() => state(page)).toBe('paused')
+}
+
+test('the focus moves on from a button that goes away', async ({ page }) => {
+  await place(
+    page,
+    `<input /><xvp-player autoplay src="${host.url}/a.mp4"></xvp-player>`,
+    // Safari 17.0 does not have it.
+    () => delete Element.prototype.checkVisibility,
+  )
+  await pressAway(page, '#unmute')
+  await ask(page, ({ player }) =>
+    player.navigation.setMarkers([{ kind: 'intro', start: 0, end: 30 }]),
+  )
+  await page.keyboard.press('k')
+  await pressAway(page, '#skip-marker')
+  await ask(
+    page,
+    (player, url) => {
+      player.open([{ source: url + '/a.mp4' }, { source: url + '/b.mp4' }])
+      player.play()
+    },
+    host.url,
+  )
+  await pressAway(page, '#next')
+  await pressAway(page, '#previous')
+
+  // A click gives the keys to the player, and not to a button.
+  await page.locator('#next').click()
+  await expect(page.locator('#next')).toBeDisabled()
+  await expect(page.locator('#stage')).toBeFocused()
+  // Focus elsewhere on the page stays there.
+  await page.getByRole('textbox').focus()
+  await ask(page, ({ player }) => player.queue.previous())
+  await expect(page.locator('#previous')).toBeDisabled()
+  await expect(page.getByRole('textbox')).toBeFocused()
+})
+
+test('the focus moves on from LIVE', async ({ page }) => {
+  streamRoutes(host.routes)
+  await place(page, `<xvp-player preload="auto" src="${host.url}/rewind.m3u8"></xvp-player>`)
+  await expect.poll(() => state(page)).toBe('paused')
+  const slider = page.locator('#seek')
+  await expect.poll(() => slider.evaluate((input) => input.valueAsNumber)).toBeGreaterThan(20)
+  await slider.press('Home')
+  await expect(page.locator('#go-live')).toBeEnabled()
+  await pressAway(page, '#go-live')
+})
+
 test('of two players only one is heard', async ({ page }) => {
   const player = (path) => `<xvp-player src="${host.url}/${path}.mp4"></xvp-player>`
   await place(page, player('a') + player('b'))

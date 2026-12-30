@@ -97,10 +97,7 @@ test('About holds the foundation statements, its lead and its sponsor', async ()
     assert.ok(profile.includes(`href="https://${domain}/"`), section)
   }
   // Each letter opens with its subject filled in.
-  for (const [page, subject] of [
-    [about, 'Joining the XVP Foundation team'],
-    [about, 'Sponsoring the XVP Foundation'],
-  ]) {
+  for (const [page, subject] of [[about, 'Joining the XVP Foundation team']]) {
     const letters = [...page.matchAll(/href="(mailto:[^"]+\?[^"]+)"/g)].map(([, to]) => new URL(to))
     const letter = letters.find((one) => one.searchParams.get('subject') === subject)
     assert.equal(letter?.pathname, 'hello@xvpfoundation.com', subject)
@@ -112,11 +109,8 @@ test('Home and About list the same sponsors, with contributors only on About', a
     const page = await html(path)
     if (path === '/')
       assert.doesNotMatch(page, /data-contributors|Contributors on GitHub|\/people\/\d+/)
-    const invite = page.match(/<a class="button quiet" href="(mailto:[^"]+)">Become a sponsor<\/a>/)
-    assert.ok(invite, path)
-    const email = new URL(invite[1])
-    assert.equal(email.pathname, 'hello@xvpfoundation.com')
-    assert.equal(email.searchParams.get('subject'), 'Sponsoring the XVP Foundation')
+    const invite = page.match(/<a class="button quiet" href="([^"]+)">Become a sponsor<\/a>/)
+    assert.equal(invite?.[1], 'https://github.com/sponsors/xvpfoundation', path)
     const list = page.match(/<h3[^>]*>Sponsors<\/h3>\s*<ul class="people logos">([^]*?)<\/ul>/)
     assert.ok(list, path)
     assert.equal(list[1].match(/<li>/g)?.length, sponsors.length)

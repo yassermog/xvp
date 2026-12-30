@@ -17,7 +17,8 @@ export const sponsorList = `<ul class="people logos">${sponsors
 
 export const write = (subject) =>
   `mailto:hello@xvpfoundation.com?subject=${encodeURIComponent(subject)}`
-export const sponsorButton = `<a class="button quiet" href="${write('Sponsoring the XVP Foundation')}">Become a sponsor</a>`
+export const sponsorButton =
+  '<a class="button quiet" href="https://github.com/sponsors/xvpfoundation">Become a sponsor</a>'
 
 // Fine print behind a small i. The browser opens and closes it, so it works
 // without scripts. Each note on a page needs its own id and says what it is about.
