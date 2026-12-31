@@ -2688,6 +2688,18 @@ fn a_film_with_an_ad_on_another_server_is_refused_by_name() {
     assert_eq!(host.error, Some(expected));
 }
 
+#[test]
+fn a_film_that_asks_for_something_unknown_is_refused_by_name() {
+    let unknown = r#"<EssentialProperty schemeIdUri="urn:example:must-understand"/>"#;
+    let mut host = Host::new(|_, _| Ok(8_000));
+    host.source = manifest()
+        .replace("<Repres", &format!("{unknown}<Repres"))
+        .into();
+    host.play();
+    let expected = missing("DASH with an unknown essential property");
+    assert_eq!(host.error, Some(expected));
+}
+
 /// The quality and the number of a segment.
 fn numbered(path: &str) -> Option<(&str, i64)> {
     let (quality, number) = path.split_once('/')?;

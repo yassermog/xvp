@@ -3,7 +3,7 @@
 
 use super::{
     Budget, Index, Inherited, MAX_REFERENCE, MAX_VARIANTS, Node, Rendition, Resource, Result,
-    Timeline, Window, child, rendition,
+    Timeline, Window, child, is_understood, rendition,
 };
 use crate::time::{Time, Timescale};
 
@@ -119,14 +119,14 @@ pub(super) fn discover<'a, 'input>(
         .children()
         .filter(|n| n.has_tag_name("AdaptationSet"))
     {
-        if protected(set) {
+        if protected(set) || !is_understood(set, None) {
             continue;
         }
         for rep in set.children().filter(|n| n.has_tag_name("Representation")) {
             let Some(mime) = format(rep, set) else {
                 continue;
             };
-            if protected(rep) {
+            if protected(rep) || !is_understood(rep, None) {
                 continue;
             }
             if attempts == MAX_VARIANTS {

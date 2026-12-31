@@ -1016,6 +1016,7 @@ impl Engine {
             let manifest = Box::new(manifest.map_err(|reason| match reason {
                 dash::PROTECTED => missing("encrypted DASH"),
                 dash::REMOTE => missing("DASH with periods on another server"),
+                dash::UNKNOWN => missing("DASH with an unknown essential property"),
                 _ => Error::Media(reason),
             })?);
             let periods = manifest.periods.iter();

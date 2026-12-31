@@ -667,6 +667,23 @@ fn property<'a>(set: Node<'a, '_>, scheme: &str) -> Option<&'a str> {
         .map(|n| n.attribute("value").unwrap_or_default())
 }
 
+/// Whether XVP knows the scheme of every essential property of an element (DASH-IF IOP 3.3.4).
+/// `purpose` is the one that is known only for this kind of track.
+fn is_understood(node: Node, purpose: Option<&str>) -> bool {
+    const COLOURS: [&str; 3] = [
+        "cicp:ColourPrimaries",
+        "cicp:TransferCharacteristics",
+        "cicp:MatrixCoefficients",
+    ];
+    node.children()
+        .filter(|n| n.has_tag_name("EssentialProperty"))
+        .all(|n| {
+            let scheme = n.attribute("schemeIdUri").unwrap_or_default();
+            let mut known = COLOURS.into_iter().chain(purpose);
+            known.any(|known| scheme.ends_with(known))
+        })
+}
+
 /// The DASH-IF property for several pictures in one image, as columns x rows.
 fn tiles(rep: Node, set: Node) -> Option<Tiles> {
     let value = [rep, set]
@@ -1076,6 +1093,8 @@ const NEEDS_INDEX: &str =
 pub(crate) const PROTECTED: &str = "Protected DASH requires a configured key system.";
 /// Why a manifest is refused that leaves the tracks of a period to another file.
 pub(crate) const REMOTE: &str = "DASH with periods on another server is not supported.";
+/// Why a manifest is refused whose only picture or sound asks for something unknown.
+pub(crate) const UNKNOWN: &str = "DASH with an unknown essential property is not supported.";
 
 fn document(input: &str) -> Result<Document<'_>> {
     let options = ParsingOptions {
@@ -1286,13 +1305,15 @@ pub fn parse_at(
         let mut has_text = false;
         // Why a picture or a sound is left out.
         let mut unread = [Vec::new(), Vec::new()];
+        let mut ignored = [false; 2];
         for set in period
             .children()
             .filter(|n| n.has_tag_name("AdaptationSet"))
         {
             // Key frames for scrubbing. They cannot play as a film.
             if property(set, "trickmode").is_some() {
-                if trick.len() < MAX_VARIANTS
+                if is_understood(set, Some("trickmode"))
+                    && trick.len() < MAX_VARIANTS
                     && let Some(ids) = property(set, "http://dashif.org/guidelines/trickmode")
                 {
                     trick.push((set, ids));
@@ -1324,6 +1345,13 @@ pub fn parse_at(
                     && node.attribute("value") == Some("main")
             });
             let services = Arc::new(text::closed_captions(set));
+            let plays = is_understood(set, None);
+            // Without its grid, a preview would show all of its pictures at once.
+            let previews = |node| {
+                is_understood(node, None)
+                    || is_understood(node, Some("thumbnail_tile")) && tiles(node, node).is_some()
+            };
+            let set_previews = previews(set);
             for rep in set.children().filter(|n| n.has_tag_name("Representation")) {
                 let kind = ["contentType", "mimeType"]
                     .iter()
@@ -1331,15 +1359,21 @@ pub fn parse_at(
                     .unwrap_or("");
                 let mut has = |name| rep.ancestors().any(|n| shared.child(n, name).is_some());
                 let locked = !has_keys && has("ContentProtection");
-                let (target, unread) = match kind {
+                let is_image = kind == "image" || kind.starts_with("image/");
+                let understood = if is_image {
+                    set_previews && previews(rep)
+                } else {
+                    plays && is_understood(rep, None)
+                };
+                let (target, unread, ignored) = match kind {
                     _ if kind == "video" || kind.starts_with("video/") => {
-                        (&mut current.video, &mut unread[0])
+                        (&mut current.video, &mut unread[0], &mut ignored[0])
                     }
                     _ if kind == "audio" || kind.starts_with("audio/") => {
-                        (&mut current.audio, &mut unread[1])
+                        (&mut current.audio, &mut unread[1], &mut ignored[1])
                     }
-                    _ if locked => continue,
-                    _ if kind == "image" || kind.starts_with("image/") => {
+                    _ if locked || !understood => continue,
+                    _ if is_image => {
                         // Previews are optional. Ignore a damaged description.
                         let (shared, grows) = (&mut shared, &mut grows);
                         let image = rendition(rep, window, &mut budget, Some(kind), shared, grows);
@@ -1356,6 +1390,10 @@ pub fn parse_at(
                         continue;
                     }
                 };
+                if !understood {
+                    *ignored = true;
+                    continue;
+                }
                 // A longer ladder plays from the representations listed first.
                 if target.len() + unread.len() >= MAX_VARIANTS {
                     continue;
@@ -1399,8 +1437,10 @@ pub fn parse_at(
             }
         }
         // Nobody wants a film without its sound, or without its picture.
-        for (played, unread) in [&current.video, &current.audio].into_iter().zip(unread) {
-            if let Some(&reason) = unread.first().filter(|_| played.is_empty()) {
+        let played = [&current.video, &current.audio];
+        for ((played, unread), ignored) in played.into_iter().zip(unread).zip(ignored) {
+            let reason = unread.first().copied().or(ignored.then_some(UNKNOWN));
+            if let Some(reason) = reason.filter(|_| played.is_empty()) {
                 return Err(reason);
             }
         }
@@ -1469,9 +1509,10 @@ pub fn parse_at(
                 if trick.len() >= MAX_VARIANTS {
                     break;
                 }
-                if rep
-                    .ancestors()
-                    .any(|n| shared.child(n, "ContentProtection").is_some())
+                if !is_understood(rep, Some("trickmode"))
+                    || rep
+                        .ancestors()
+                        .any(|n| shared.child(n, "ContentProtection").is_some())
                 {
                     continue;
                 }

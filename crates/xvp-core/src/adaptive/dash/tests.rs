@@ -1080,6 +1080,112 @@ fn scrubbing_tracks_are_no_quality_and_the_dynamic_range_is_read() {
 }
 
 #[test]
+fn a_set_that_asks_for_something_unknown_is_never_offered() {
+    let property =
+        |tag: &str, scheme: &str| format!(r#"<{tag} schemeIdUri="{scheme}" value="1"/>"#);
+    let film = |on_set: &str, on_rep: &str| {
+        let set = |bandwidth: u32, on_set: &str, on_rep: &str| {
+            format!(
+                r#"<AdaptationSet mimeType="video/mp4" codecs="avc1.4d401e">{on_set}
+                <SegmentTemplate duration="2" media="$Number$"/>
+                <Representation bandwidth="{bandwidth}">{on_rep}</Representation></AdaptationSet>"#
+            )
+        };
+        let sets = set(100_000, on_set, on_rep) + &set(900_000, "", "");
+        let xml = format!(r#"<MPD mediaPresentationDuration="PT6S"><Period>{sets}</Period></MPD>"#);
+        let video = parse(&xml).unwrap().periods.remove(0).video;
+        video.into_iter().map(|r| r.bandwidth).collect::<Vec<_>>()
+    };
+    let unknown = property("EssentialProperty", "urn:example:must-understand");
+    assert_eq!(film(&unknown, ""), [900_000]);
+    assert_eq!(film("", &unknown), [900_000]);
+    assert_eq!(film("<EssentialProperty/>", ""), [900_000]);
+    // However many there are, they take no place from the others.
+    let many = r#"</Representation><Representation bandwidth="1">"#.repeat(MAX_VARIANTS);
+    assert_eq!(film(&unknown, &many), [900_000]);
+    // Known, but not for a picture that plays as a film.
+    for scheme in ["trickmode", "thumbnail_tile"] {
+        let scheme = format!("http://dashif.org/guidelines/{scheme}");
+        assert_eq!(film("", &property("EssentialProperty", &scheme)), [900_000]);
+    }
+
+    let supplemental = property("SupplementalProperty", "urn:example:must-understand");
+    let colours = [
+        "ColourPrimaries",
+        "TransferCharacteristics",
+        "MatrixCoefficients",
+    ]
+    .map(|name| property("EssentialProperty", &format!("urn:mpeg:mpegB:cicp:{name}")))
+    .concat();
+    for harmless in [supplemental, colours.clone()] {
+        assert_eq!(film(&harmless, ""), [100_000, 900_000]);
+        assert_eq!(film("", &harmless), [100_000, 900_000]);
+    }
+    assert_eq!(film(&(colours + &unknown), ""), [900_000]);
+}
+
+#[test]
+fn an_unknown_property_also_leaves_out_sound_previews_and_subtitles() {
+    const PICTURE: &str = r#"id="film" mimeType="video/mp4" codecs="avc1.4d401e""#;
+    const SOUND: &str = r#"mimeType="audio/mp4" codecs="mp4a.40.2""#;
+    const TEXT: &str = r#"mimeType="text/vtt""#;
+    let set = |attributes: &str, on_set: &str, on_rep: &str| {
+        format!(
+            r#"<AdaptationSet {attributes}>{on_set}<SegmentTemplate duration="2" media="$Number$"/>
+            <Representation>{on_rep}</Representation></AdaptationSet>"#
+        )
+    };
+    let open = |sets: &str| {
+        let xml = format!(r#"<MPD mediaPresentationDuration="PT6S"><Period>{sets}</Period></MPD>"#);
+        parse(&xml).map(|mut p| p.periods.remove(0))
+    };
+    let unknown = r#"<EssentialProperty schemeIdUri="urn:example:must-understand" value="1"/>"#;
+    let film = [PICTURE, SOUND, TEXT]
+        .map(|kind| set(kind, "", ""))
+        .concat();
+    let trick =
+        r#"<EssentialProperty schemeIdUri="http://dashif.org/guidelines/trickmode" value="film"/>"#;
+    let tiles = r#"<EssentialProperty schemeIdUri="http://dashif.org/guidelines/thumbnail_tile" value="3x2"/>"#;
+    for (attributes, known) in [
+        (SOUND, ""),
+        (r#"mimeType="video/mp4" codecs="avc1.4d401e""#, trick),
+        (r#"mimeType="image/jpeg""#, tiles),
+        (TEXT, ""),
+    ] {
+        let extra = |on_set: &str, on_rep: &str| {
+            let mut other = set(attributes, &format!("{known}{on_set}"), on_rep);
+            if known == trick {
+                other = other.replace("media=", r#"initialization="i" media="#);
+            }
+            let p = open(&(film.clone() + &other)).unwrap();
+            p.audio.len() + p.trick.len() + p.images.len() + p.text.len() - 2
+        };
+        let found = [extra("", ""), extra(unknown, ""), extra("", unknown)];
+        assert_eq!(found, [1, 0, 0], "{attributes}");
+    }
+    for unreadable in [
+        tiles.replace("3x2", "100x1"),
+        tiles.replace("3x2", "junk"),
+        tiles.replace("dashif", "example"),
+    ] {
+        let images = |on_set: &str, on_rep: &str| {
+            let previews = set(r#"mimeType="image/jpeg""#, on_set, on_rep);
+            open(&(film.clone() + &previews)).unwrap().images.len()
+        };
+        let optional = unreadable.replace("Essential", "Supplemental");
+        let found = [images(&unreadable, ""), images("", &unreadable)];
+        assert_eq!((found, images(&optional, "")), ([0, 0], 1), "{unreadable}");
+    }
+    // Without its only picture or sound, a film says why it does not play.
+    for (on_picture, on_sound) in [(unknown, ""), ("", unknown)] {
+        let sets = set(PICTURE, on_picture, "") + &set(SOUND, on_sound, "");
+        assert_eq!(open(&sets).err(), Some(UNKNOWN));
+    }
+    let locked = set(PICTURE, unknown, "") + &set(PICTURE, "<ContentProtection/>", "");
+    assert_eq!(open(&locked).err(), Some(PROTECTED));
+}
+
+#[test]
 fn a_live_presentation_that_states_its_end_is_over_after_it() {
     let xml = r#"<MPD type="dynamic" availabilityStartTime="x" mediaPresentationDuration="PT20S"
         minimumUpdatePeriod="PT2S" timeShiftBufferDepth="PT60S"><Period start="PT0S"><AdaptationSet

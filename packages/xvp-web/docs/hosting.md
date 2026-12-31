@@ -187,6 +187,8 @@ For live and on-demand DASH, keep periods contiguous. A period may end up to
 A larger difference is an error. Periods without a length are left out.
 XVP does not load remote periods, which name another file with `xlink:href`.
 An empty one is an error, so put the periods of an ad into the manifest itself.
+XVP leaves out tracks with an `EssentialProperty` that it does not know.
+If that was the only picture or the only sound of a period, it is an error.
 If video rendition
 counts vary, XVP first looks for qualities with the same bitrate,
 label and codec across all periods. If none match, it maps relative bitrate
