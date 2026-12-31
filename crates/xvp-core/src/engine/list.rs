@@ -185,7 +185,7 @@ impl Playlist {
         };
         let read = hls::substitute(source, address, &self.variables);
         let (read, _) = read.map_err(Error::Media)?;
-        let manifest = hls::parse_with_keys(&read, self.licences).map_err(super::unlisted)?;
+        let manifest = hls::parse_with_keys(&read, self.licences).map_err(super::failed_reason)?;
         let hls::Manifest::Media(window) = manifest else {
             return Err(Error::Media("Nested HLS master playlist."));
         };

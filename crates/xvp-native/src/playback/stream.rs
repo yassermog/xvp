@@ -461,6 +461,22 @@ impl Stream {
         }
     }
 
+    /// The text of a manifest. None if it is protected, which is no damage.
+    fn read_manifest(
+        &mut self,
+        bytes: Vec<u8>,
+        out: &mut Outbox,
+    ) -> Result<Option<String>, Failure> {
+        match smooth::manifest(bytes) {
+            Ok(text) => Ok(Some(text)),
+            Err(smooth::PROTECTED) => {
+                self.decline("encrypted Smooth Streaming", out);
+                Ok(None)
+            }
+            Err(_) => Err(Failure::Damaged),
+        }
+    }
+
     /// Read what arrived. An error if it cannot be what was asked for.
     fn take(
         &mut self,
@@ -479,12 +495,8 @@ impl Stream {
         };
         match load {
             Load::Manifest(address) => {
-                let text = match smooth::manifest(done.bytes) {
-                    Err(smooth::PROTECTED) => {
-                        self.decline("encrypted Smooth Streaming", out);
-                        return Ok(());
-                    }
-                    read => read.map_err(|_| Failure::Damaged)?,
+                let Some(text) = self.read_manifest(done.bytes, out)? else {
+                    return Ok(());
                 };
                 let (body, address) = (text.as_bytes(), &whole(address));
                 self.say(Event::Body { id, body, address }, now, out);

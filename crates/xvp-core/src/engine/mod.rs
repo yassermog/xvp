@@ -398,7 +398,7 @@ fn missing(feature: &'static str) -> Error {
 }
 
 /// Why a playlist is refused. Nothing is wrong with one that is protected.
-fn unlisted(reason: &'static str) -> Error {
+fn failed_reason(reason: &'static str) -> Error {
     match reason {
         hls::PROTECTED => missing("encrypted HLS"),
         _ => Error::Media(reason),
@@ -979,7 +979,7 @@ impl Engine {
             let (read, variables) = read.map_err(Error::Media)?;
             let variables = Arc::new(variables);
             let licences = self.preferences.licences;
-            match hls::parse_with_keys(&read, licences).map_err(unlisted)? {
+            match hls::parse_with_keys(&read, licences).map_err(failed_reason)? {
                 hls::Manifest::Master(variants, extras) => {
                     self.preferred = extras.start;
                     if let Some(hls::Steering { server, pathway }) = extras.steering

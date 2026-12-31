@@ -1245,9 +1245,9 @@ impl Lane {
             self.open_at[quality] = now + shut;
             return Ok(());
         }
-        // A list that makes sense says the same the next time.
-        let again = matches!(reason, Error::Media(_));
-        if again && reading.attempt.failed(Failure::Damaged, slack, now).is_ok() {
+        // A protected list is not broken, so asking for it again does not help.
+        let is_broken_media = matches!(reason, Error::Media(_));
+        if is_broken_media && reading.attempt.failed(Failure::Damaged, slack, now).is_ok() {
             self.reading.push(reading);
         } else if !self.pass_over(now) {
             return Err(reason);
