@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import com.xvpfoundation.xvp.Ad
 import com.xvpfoundation.xvp.Cue
+import com.xvpfoundation.xvp.Media
 import com.xvpfoundation.xvp.PlaybackQueue
 import com.xvpfoundation.xvp.PlayerState
 import com.xvpfoundation.xvp.Repeat
@@ -287,6 +288,26 @@ class PlayerMenuTest {
         rule.onNodeWithText("The house at the river").assertIsSelected()
         choose("River")
         assertEquals(1, player.state.value.queue.index)
+    }
+
+    @Test
+    fun anItemWithoutATitleHasANameOrANumberAndNeverAToken() {
+        val names =
+            listOf(
+                "https://example.com/Night%20Signal.mp4?token=eyJhbGciOi.secret&expires=1767225600" to "Night Signal",
+                "https://example.com/live/master.m3u8#t=10" to "master",
+                "https://example.com/watch/?token=secret/film.mp4" to "3",
+                "content://media/document/video%3A1234" to "4",
+                "content://files/document/primary%3AMovies%2FMy%20film.mkv" to "My film",
+                "content://files/document/primary%3AMovie%3A%20Part%201.mp4" to "Movie: Part 1",
+                "content://files/shared/Movie%3A%20Part%202.mp4" to "Movie: Part 2",
+                "/storage/Who? 50% #2.mp4" to "Who? 50% #2",
+                "https://example.com/%20.mp4" to "9",
+                "data:video/mp4;base64,AAAA/secret" to "10",
+            )
+        val _ = stage.play(names.map { (uri, _) -> Media(uri) } + Films.river, device = Device.Tablet)
+        open(MenuPage.Playlist)
+        assertEquals(names.map { (_, name) -> name } + "River", texts())
     }
 
     @Test

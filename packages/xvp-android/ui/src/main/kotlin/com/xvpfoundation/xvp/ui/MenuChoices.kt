@@ -1,10 +1,12 @@
 package com.xvpfoundation.xvp.ui
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
+import android.net.Uri
 import android.provider.Settings
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -14,6 +16,7 @@ import com.xvpfoundation.xvp.PlayerState
 import com.xvpfoundation.xvp.Repeat
 import com.xvpfoundation.xvp.Track
 import com.xvpfoundation.xvp.XvpPlayer
+import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.time.Duration
@@ -175,9 +178,8 @@ internal class MenuChoices(
 
     private fun playlist(): List<Choice> =
         state.queue.items.mapIndexed { at, item ->
-            Choice(item.title ?: item.uri.substringAfterLast('/'), at == state.queue.index, item.artist) {
-                player.skipTo(at)
-            }
+            val name = item.title ?: nameIn(item.uri) ?: NumberFormat.getInstance(locale).format(at + 1)
+            Choice(name, at == state.queue.index, item.artist) { player.skipTo(at) }
         }
 
     private fun repeats(): List<Choice> {
@@ -196,6 +198,29 @@ internal class MenuChoices(
     }
 
     private fun name(track: Track) = track.displayName(context)
+}
+
+/**
+ * The name of the file that an address leads to, without its ending. Null if there is none. What follows the path can hold
+ * a token, so nobody may see it.
+ */
+private fun nameIn(address: String): String? {
+    if (address.startsWith("/")) return File(address).name.withoutEnding().ifBlank { null }
+    val uri = Uri.parse(address)
+    val last = Uri.decode(uri.encodedPath?.substringAfterLast('/')) ?: return null
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT) return last.withoutEnding().ifBlank { null }
+    // Other apps have codes for their files, such as "video:1234". Only an ending shows that it is a name.
+    // A document starts with its storage, such as "primary:Movies/Film.mp4". Any other colon is part of the name.
+    val isDocument = uri.pathSegments.let { it.getOrNull(it.size - 2) == "document" }
+    val file = (if (isDocument) last.substringAfter(':') else last).substringAfterLast('/')
+    return file.withoutEnding().takeIf { it != file && it.isNotBlank() }
+}
+
+/** Leaves out ".mp4" and the like, but not the end of "Vol. 2". The names of open files are made in the same way. */
+private fun String.withoutEnding(): String {
+    val ending = substringAfterLast('.', "")
+    val isEnding = ending.length in 2..4 && ending.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
+    return if (isEnding && ending.any { !it.isDigit() }) dropLast(ending.length + 1) else this
 }
 
 /** What a viewer can choose from. An app can set others. */
