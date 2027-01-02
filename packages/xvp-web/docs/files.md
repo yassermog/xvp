@@ -556,13 +556,31 @@ no eligible rendition. A direct HLS media playlist offers no bitrate choice.
 This setting does not cap network throughput or separate audio downloads.
 Native HLS cannot enforce these preferences and rejects them.
 
-Language selection ignores case. An exact tag wins over a primary-language
-match, followed by the remaining tracks. Use the spelling in the manifest
-(`fra` and `fr` are distinct). Within the best available group,
-`audioDescription: true` prefers a described mix and `false` prefers an
-ordinary mix. Omit the preference to preserve the existing order. Omit the
-language to search all mixes. Check the selected track's `description`
-flag after opening if narration is required.
+`audioLanguage` takes one language tag, and case does not matter. XVP looks for a track in this order:
+
+1. The same language and region. A tag without a region matches a track without one.
+2. The same language with another region or none, so `pt-AO` can select `pt-PT`.
+3. Any track, if none has the language.
+
+Three-letter codes of common languages mean the same as the two-letter ones, in the setting and in
+the manifest: `fra`, `fre` and `fr` are all French. A code without such an alias matches only
+itself. `track.language` keeps the spelling of the manifest.
+
+If several tracks match equally well, `audioDescription: true` prefers a described mix and `false`
+an ordinary one. After that, the default track of the manifest comes first, and then its order.
+For a manifest with `en` as the default and `fr`, without `audioDescription`:
+
+| `audioLanguage` | Selected `track.language` |
+| --------------- | ------------------------- |
+| `fr`            | `fr`                      |
+| `fra`           | `fr`                      |
+| `eng`           | `en`                      |
+| `ja`            | `en`, the default         |
+
+The language and region count more than the description. With `fr-CA` and `audioDescription: true`,
+an ordinary `fr-CA` track wins over a described `fr` one. Without `audioLanguage`, or if no track
+has the language, a described mix in any language can play. Check `language` and `description` of
+the selected track after opening if you need a certain one.
 
 XVP recognizes the [HLS describes-video characteristic](https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html)
 and the [DASH description role](https://dashif.org/Ingest/) on audio
